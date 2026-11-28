@@ -147,7 +147,7 @@ function pausaHTML(){
 }
 function restoreDraft(){
   var r=lsGet("arq-draft");if(!r||!S.me)return;
-  try{var o=JSON.parse(r);if(o&&o.u===S.me.email&&o.step==="contar"&&o.draft&&o.draft.fecha===today()&&o.draft.negocio&&S.cfg.negocios.indexOf(o.draft.negocio)>-1){S.draft=o.draft;S.step="contar";S.view="contar"}}catch(e){}
+  try{var o=JSON.parse(r);if(o&&o.u===S.me.email&&o.step==="contar"&&o.draft&&o.draft.fecha>=addDays(today(),-1)&&o.draft.negocio&&S.cfg.negocios.indexOf(o.draft.negocio)>-1){S.draft=o.draft;S.step="contar";S.view="contar"}}catch(e){}
 }
 async function startCount(){
   var d=S.draft;if(S.starting)return;
