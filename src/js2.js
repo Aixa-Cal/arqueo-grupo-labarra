@@ -112,7 +112,7 @@ function elegirHTML(){
   var can=d.negocio&&d.turno&&!dup&&prodsFor(d.negocio).length&&!S.starting;
   var fechaF=isAdmin()?'<div class="field"><label class="lbl" for="fecha">Fecha</label><input id="fecha" type="date" value="'+esc(d.fecha)+'" max="'+esc(today())+'"></div>':(almSup()&&d.negocio&&SOLO_CAL.indexOf(d.negocio)>-1?'<div class="field"><label class="lbl" for="fecha">Día del conteo</label><input id="fecha" type="date" value="'+esc(d.fecha)+'" min="'+esc(addDays(today(),-2))+'" max="'+esc(today())+'"><p class="sub">Si se te pasó el día, elige cuándo lo hiciste. Puedes escoger hoy o los 2 días anteriores.</p></div>':"");
   return '<div class="panel"><div><h1>¿Qué vas a contar?</h1><p class="sub">Toca tu tienda y tu turno. Después toca «Empezar conteo». Solo escribes cuántos <b>quedan</b>.</p><button type="button" class="guia-btn" data-act="guia-open">❓ ¿Cómo se hace? Míralo en 4 pasos</button></div>'+
-    '<div class="lbl">Negocio</div><div class="negs">'+negs+'</div>'+
+    pausaHTML()+'<div class="lbl">Negocio</div><div class="negs">'+negs+'</div>'+
     (d.negocio?'<div class="lbl">Turno</div><div class="turnos">'+tchips+'</div>'+dueInfo(d):"")+nada+dup+fechaF+
     '<button class="btn" id="startBtn" data-act="start"'+(can?"":" disabled")+'>'+(S.starting?"Preparando…":"Empezar conteo")+'</button></div>'+hoyHTML();
 }
@@ -135,6 +135,16 @@ function initVals(){
 }
 function persistDraft(){if(S.draft&&S.me)lsSet("arq-draft",JSON.stringify({u:S.me.email,step:S.step,draft:S.draft}))}
 function clearDraft(){lsSet("arq-draft","")}
+/* Guardar y seguir más tarde: deja el conteo a medias en este teléfono para retomarlo después */
+function pausaGet(){
+  var r=lsGet("arq-pausa");if(!r||!S.me)return null;
+  try{var o=JSON.parse(r);if(o&&o.u===S.me.email&&o.draft&&o.draft.negocio&&o.draft.fecha>=addDays(today(),-1)&&S.cfg.negocios.indexOf(o.draft.negocio)>-1)return o.draft}catch(e){}
+  return null;
+}
+function pausaHTML(){
+  var d=pausaGet();if(!d)return "";
+  return '<div class="panel" style="border:2px solid var(--blue,#2563eb)"><h2>Tienes un conteo a medias</h2><p class="sub"><b>'+esc(d.negocio)+(d.turno?" · "+esc(d.turno):"")+'</b>. Lo que ya escribiste está guardado.</p><div class="btnrow"><button class="btn" data-act="pausa-seguir">Seguir contando</button><button class="btn ghost" data-act="pausa-borrar">Empezar de nuevo</button></div></div>';
+}
 function restoreDraft(){
   var r=lsGet("arq-draft");if(!r||!S.me)return;
   try{var o=JSON.parse(r);if(o&&o.u===S.me.email&&o.step==="contar"&&o.draft&&o.draft.fecha===today()&&o.draft.negocio&&S.cfg.negocios.indexOf(o.draft.negocio)>-1){S.draft=o.draft;S.step="contar";S.view="contar"}}catch(e){}

@@ -215,7 +215,7 @@ function renderFoot(){
   var f=$("#foot");
   if(S.auth!=="app"||!S.ready){f.innerHTML="";return}
   if(S.view==="contar"&&S.step==="contar"&&S.draft){
-    f.innerHTML='<div class="savebar"><div class="in"><button class="btn" id="saveBtn" data-act="save" disabled>Guardar conteo</button><div class="savemsg" id="saveMsg"></div></div></div>';
+    f.innerHTML='<div class="savebar"><div class="in"><button class="btn" id="saveBtn" data-act="save" disabled>Guardar conteo</button><button class="btn ghost small" data-act="pausar">Guardar y seguir más tarde</button><div class="savemsg" id="saveMsg"></div></div></div>';
     updateProgress();return;
   }
   if(S.vs){
