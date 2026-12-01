@@ -600,7 +600,7 @@ function notifsFor(me) {
 function sync(me) {
   migrarInsumos();
   migrarLaBarra();
-  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarAtalaFrio(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen();
+  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarAtalaFrio(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen();
   var cfg = getConfig(), negs = visibleNegocios(me, cfg);
   var prods = getProductos().filter(function (r) { return r.activo; }).map(productoOut);
   if (scoped(me)) {
@@ -1116,6 +1116,26 @@ function migrarFsV5() {
       appendObj('Productos', { id: 'fs-' + maxId, nombre: x[0], cat: x[1], unidad: 'unid', factor: 1, tol: 0.02, costo: 0, critico: 0, negocios: ['Food Shop', 'Food Shop General'], orden: maxOrd, activo: 1 });
     });
     props().setProperty('MIG_FSLISTA_V5', '1');
+    cacheDrop();
+  });
+}
+/* Una sola vez: 10 productos nuevos que llevó Khristal al Food Shop (1 dic) */
+var FS_V6_NUEVOS = [["MAC & CHEESE 58 G", "SNACKS / ALIMENTOS"],["CHIPS AHOY 44 G", "SNACKS / ALIMENTOS"],["CHOC CHIP COOKIE", "SNACKS / ALIMENTOS"],["CASABI NATURAL", "SNACKS / ALIMENTOS"],["CASABI AJO", "SNACKS / ALIMENTOS"],["RICE KRISPIES TREAT", "SNACKS / ALIMENTOS"],["SKITTLES AND LIFESAVERS", "SNACKS / ALIMENTOS"],["PALOMITAS MICROONDAS", "SNACKS / ALIMENTOS"],["MARETTI CREMA AGRIA CON CEBOLLA", "SNACKS / ALIMENTOS"],["MARETTI PIZZA", "SNACKS / ALIMENTOS"]];
+function migrarFsV6() {
+  if (props().getProperty('MIG_FSLISTA_V6')) return;
+  withLock(function () {
+    if (props().getProperty('MIG_FSLISTA_V6')) return;
+    var maxId = 0, maxOrd = 0, ids = {};
+    readAll('Productos').forEach(function (p) {
+      var m = /^fs-(\d+)$/.exec(String(p.id)); if (m) maxId = Math.max(maxId, +m[1]);
+      if ((p.negocios || []).indexOf('Food Shop') > -1) { maxOrd = Math.max(maxOrd, Number(p.orden) || 0); ids[normNom(p.nombre)] = p; }
+    });
+    FS_V6_NUEVOS.forEach(function (x) {
+      if (ids[normNom(x[0])]) return;
+      maxId++; maxOrd++;
+      appendObj('Productos', { id: 'fs-' + maxId, nombre: x[0], cat: x[1], unidad: 'unid', factor: 1, tol: 0.02, costo: 0, critico: 0, negocios: ['Food Shop', 'Food Shop General'], orden: maxOrd, activo: 1 });
+    });
+    props().setProperty('MIG_FSLISTA_V6', '1');
     cacheDrop();
   });
 }
