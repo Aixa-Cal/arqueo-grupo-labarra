@@ -1626,7 +1626,13 @@ function detalleHTML(){
   var kp=(c.estado==="arqueado"&&rs.consumo)?'<div class="panel"><div class="stat"><div class="sbox good"><b>'+fmt(rs.total||0)+'</b><span>Consumo total</span></div></div><p class="sub">Insumos sin POS: se controla lo que se consumió en el período (había + entró − quedan).</p></div>':c.estado==="arqueado"?'<div class="stat"><div class="sbox good"><b>'+(rs.ok||0)+'</b><span>OK</span></div><div class="sbox"><b>'+(rs.rev||0)+'</b><span>Por revisar</span></div><div class="sbox bad"><b>'+(rs.crit||0)+'</b><span>Críticos</span></div><div class="sbox"><b>'+money(rs.faltante||0)+'</b><span>Faltante estimado</span></div></div>':
     '<div class="panel"><div>'+estadoChip(c)+'</div>'+(c.estado==="contado"?'<p class="sub">Falta registrar las ventas para arquear este conteo.</p>':(c.estado==="inicial"?'<p class="sub">Conteo inicial: es el punto de partida. Se arquea desde el siguiente conteo, no necesita ventas.</p>':""))+'</div>';
   var table="";
-  if(d.edit){
+  var puedeComp=c.turno==="Semanal"&&(almSup()||isAdmin())&&c.estado!=="anulado"&&c.estado!=="arqueado";
+  if(d.comp&&puedeComp){
+    var cur={};c.items.forEach(function(it){cur[it.pid]=it.fin});
+    var rowsC=prodsFor(c.negocio).map(function(p){var esN=cur[p.id]==null,v=d.comp.vals[p.id];if(v==null)v=esN?"":String(cur[p.id]);
+      return '<tr><td>'+esc(p.nombre)+(esN?' <span class="chip" style="background:#fde68a">Nuevo</span>':"")+'</td><td class="n"><input inputmode="decimal" data-comp="'+esc(p.id)+'" value="'+esc(v)+'" placeholder="'+(esN?"cuántos hay":"")+'"></td></tr>'}).join("");
+    table='<div class="panel rt"><h3>Completar conteo</h3><p class="sub">Los productos <b>nuevos</b> salen marcados. Escribe cuántos hay y toca <b>Guardar</b>. Lo que cambies queda guardado y le llega un correo a administración.</p><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Contado</th></tr></thead><tbody>'+rowsC+'</tbody></table></div><div class="btnrow"><button class="btn" data-act="comp-save">Guardar cambios</button><button class="btn ghost" data-act="comp-cancel">Cancelar</button></div></div>';
+  }else if(d.edit){
     table='<div class="panel rt"><h3>Rectificar conteo</h3><p class="sub">Cambia solo lo que estuvo mal. Queda guardado quién lo cambió y por qué.</p><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Había</th><th class="n">Entró</th><th class="n">Quedan</th></tr></thead><tbody>'+
       c.items.map(function(it){var ch=d.cambios[it.pid]||{};
         function f(k){return '<td class="n"><input inputmode="decimal" data-rect="'+esc(it.pid)+':'+k+'" value="'+esc(ch[k]!=null?ch[k]:it[k])+'"></td>'}
@@ -1641,7 +1647,7 @@ function detalleHTML(){
     else table='<div class="panel"><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Salió</th><th class="n">Debía</th><th class="n">Dif.</th><th>Estado</th></tr></thead><tbody>'+rows+'</tbody></table></div><p class="note">Dif. positiva = faltan unidades. «Debía» = ventas × lo que gasta cada venta.</p></div>';
   }else if(c.turno==="Semanal"){
     var rows3=c.items.map(function(it){return '<tr><td>'+esc(it.nombre)+'</td><td class="n">'+fmt(it.fin)+'</td></tr>'}).join("");
-    table='<div class="panel"><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Contado</th></tr></thead><tbody>'+rows3+'</tbody></table></div></div><button class="btn ghost" data-act="det-csv">Descargar este conteo (Excel/CSV)</button>';
+    table='<div class="panel"><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Contado</th></tr></thead><tbody>'+rows3+'</tbody></table></div></div><button class="btn ghost" data-act="det-csv">Descargar este conteo (Excel/CSV)</button>'+(puedeComp?'<button class="btn" data-act="comp-start">Completar o actualizar este conteo</button>':"");
   }else{
     var rows2=c.items.map(function(it){return '<tr><td>'+esc(it.nombre)+'</td><td class="n">'+fmt(it.ini)+'</td><td class="n">'+fmt(it.ent)+'</td><td class="n">'+fmt(it.fin)+'</td></tr>'}).join("");
     table='<div class="panel"><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Había</th><th class="n">Entró</th><th class="n">Quedan</th></tr></thead><tbody>'+rows2+'</tbody></table></div></div>';
@@ -1654,12 +1660,24 @@ function detalleHTML(){
     if(!admX)acts+='';else acts+=d.anular?'<div class="panel"><div class="field"><label class="lbl" for="motivo">Motivo para anular</label><input id="motivo" value="'+esc(d.motivo)+'"></div><div class="btnrow"><button class="btn danger" data-act="anular-ok">Sí, anular conteo</button><button class="btn ghost" data-act="anular-no">No</button></div></div>':'<button class="btn small ghost" data-act="anular">Anular este conteo</button>';
   }
   var cierreH=c.cierre?'<div class="panel"><div class="lbl">Cierre del turno</div><p>✓ Áreas, relleno, limpiezas, equipos, caja, baños y safacones confirmados.</p><p><b>Novedad:</b> '+(c.cierre.nov==="si"?esc(c.cierre.txt):"No")+'</p>'+(c.cierre.fz?'<p><b>Freezers:</b> '+(c.cierre.fz.ok==="si"?"✓ todos funcionan":"✗ NO funcionan")+(c.cierre.fz.txt?' — '+esc(c.cierre.fz.txt):"")+'</p>':"")+(c.cierre.bano?'<p><b>Baño y clientes:</b> papel y jabón '+(c.cierre.bano.papel==="si"?"✓ sí":"✗ NO")+' · área de clientes limpia '+(c.cierre.bano.cli==="si"?"✓ sí":"✗ NO")+(c.cierre.bano.txt?' — '+esc(c.cierre.bano.txt):"")+'</p>':"")+(c.cierre.cafe?'<p><b>Máquinas de café:</b> rellenadas '+(c.cierre.cafe.rell==="si"?"✓ sí":"✗ NO")+' · funcionan bien '+(c.cierre.cafe.func==="si"?"✓ sí":"✗ NO")+(c.cierre.cafe.txt?' — '+esc(c.cierre.cafe.txt):"")+'</p>':"")+'</div>':"";
-  var histH=(c.hist&&c.hist.length)?'<div class="panel"><div class="lbl">Historial de cambios</div>'+c.hist.map(function(h){var a=h.accion==="rectificar"?"Rectificó el conteo":h.accion==="anular"?"Anuló el conteo":h.accion==="ventas-cambio"?"Cambió las ventas":"Registró las ventas";return '<div class="pitem"><div><b>'+esc(a)+'</b><small>'+esc(h.quien)+' · '+fmtFecha(new Date(h.ts).toISOString().slice(0,10))+' '+hora(h.ts)+'</small>'+(h.detalle?'<small>'+esc(h.detalle)+'</small>':"")+'</div></div>'}).join("")+'</div>':"";
+  var histH=(c.hist&&c.hist.length)?'<div class="panel"><div class="lbl">Historial de cambios</div>'+c.hist.map(function(h){var a=h.accion==="rectificar"?"Rectificó el conteo":h.accion==="anular"?"Anuló el conteo":h.accion==="completar"?"Completó el conteo":h.accion==="ventas-cambio"?"Cambió las ventas":"Registró las ventas";return '<div class="pitem"><div><b>'+esc(a)+'</b><small>'+esc(h.quien)+' · '+fmtFecha(new Date(h.ts).toISOString().slice(0,10))+' '+hora(h.ts)+'</small>'+(h.detalle?'<small>'+esc(h.detalle)+'</small>':"")+'</div></div>'}).join("")+'</div>':"";
   if(c.estado!=="anulado"&&esGeneralLB(c.negocio))acts+='<button class="btn" data-act="csv-citrus">Descargar para subir a Citrus (Excel)</button>';
   if(c.estado!=="anulado")acts+='<button class="btn ghost" data-act="csv-det">Descargar este arqueo (Excel/CSV)</button>';
   return head+kp+table+notaH+cierreH+histH+sin+acts+'<div style="height:8px"></div>';
 }
 function pill(e){var c=e==="OK"?"ok":e==="REVISAR"?"rev":"crit";return '<span class="pill '+c+'">'+(e==="OK"?"OK":e==="REVISAR"?"Revisar":"Crítico")+'</span>'}
+async function compSave(){
+  var d=S.detail,c=d.c,cur={},items=[];
+  c.items.forEach(function(it){cur[it.pid]=it.fin});
+  Object.keys(d.comp.vals).forEach(function(pid){
+    var raw=String(d.comp.vals[pid]).trim();if(raw==="")return;
+    var n=num(raw);if(n==null||n<0)return;
+    if(cur[pid]==null||cur[pid]!==n)items.push({pid:pid,fin:n});
+  });
+  if(!items.length)return toast("No cambiaste nada.");
+  try{var r=await api("completarGeneral",{id:d.id,items:items});toast("✓ Guardado ("+r.cambios+(r.cambios===1?" cambio":" cambios")+")");var id=d.id;await refresh(true);openDetalle(id)}
+  catch(e){toast(errMsg(e))}
+}
 async function rectSave(){
   var d=S.detail,cambios={},c=d.c;
   c.items.forEach(function(it){
@@ -2461,6 +2479,7 @@ document.addEventListener("input",function(ev){
     var c3=clean(t.value);if(c3!==t.value)t.value=c3;
     var pr=ds.rect.split(":"),ch=S.detail.cambios[pr[0]]||(S.detail.cambios[pr[0]]={});ch[pr[1]]=c3;
   }
+  else if(ds.comp&&S.detail&&S.detail.comp){var c4=clean(t.value);if(c4!==t.value)t.value=c4;S.detail.comp.vals[ds.comp]=c4}
   else if(ds.pf&&S.cat.editing){S.cat.editing[ds.pf]=t.value}
   else if(ds.tt!=null){S.cat.typing=true}
   else if(ds.rq){var c4=clean(t.value);if(c4!==t.value)t.value=c4;var ln=S.rec.lines.filter(function(l){return l.pid===ds.rq})[0];if(ln)ln.qty=c4;updateRecBtn()}
@@ -2600,6 +2619,9 @@ document.addEventListener("click",function(ev){
     "det-open":function(){openDetalle(id)},
     "det-csv":function(){var c=S.detail&&S.detail.c;if(!c)return;csvDown(c.negocio+" "+c.fecha+".csv",[["Producto","Contado"]].concat(c.items.map(function(it){return [it.nombre,it.fin]})))},
     "det-back":function(){S.detail=null;render();window.scrollTo(0,0)},
+    "comp-start":function(){S.detail.comp={vals:{}};render();window.scrollTo(0,0)},
+    "comp-cancel":function(){S.detail.comp=null;render()},
+    "comp-save":function(){compSave()},
     "rect-start":function(){S.detail.edit=true;S.detail.cambios={};S.detail.motivo="";render()},
     "rect-cancel":function(){S.detail.edit=false;render()},
     "rect-save":function(){rectSave()},

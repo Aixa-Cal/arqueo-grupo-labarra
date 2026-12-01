@@ -20,6 +20,7 @@ document.addEventListener("input",function(ev){
     var c3=clean(t.value);if(c3!==t.value)t.value=c3;
     var pr=ds.rect.split(":"),ch=S.detail.cambios[pr[0]]||(S.detail.cambios[pr[0]]={});ch[pr[1]]=c3;
   }
+  else if(ds.comp&&S.detail&&S.detail.comp){var c4=clean(t.value);if(c4!==t.value)t.value=c4;S.detail.comp.vals[ds.comp]=c4}
   else if(ds.pf&&S.cat.editing){S.cat.editing[ds.pf]=t.value}
   else if(ds.tt!=null){S.cat.typing=true}
   else if(ds.rq){var c4=clean(t.value);if(c4!==t.value)t.value=c4;var ln=S.rec.lines.filter(function(l){return l.pid===ds.rq})[0];if(ln)ln.qty=c4;updateRecBtn()}
@@ -159,6 +160,9 @@ document.addEventListener("click",function(ev){
     "det-open":function(){openDetalle(id)},
     "det-csv":function(){var c=S.detail&&S.detail.c;if(!c)return;csvDown(c.negocio+" "+c.fecha+".csv",[["Producto","Contado"]].concat(c.items.map(function(it){return [it.nombre,it.fin]})))},
     "det-back":function(){S.detail=null;render();window.scrollTo(0,0)},
+    "comp-start":function(){S.detail.comp={vals:{}};render();window.scrollTo(0,0)},
+    "comp-cancel":function(){S.detail.comp=null;render()},
+    "comp-save":function(){compSave()},
     "rect-start":function(){S.detail.edit=true;S.detail.cambios={};S.detail.motivo="";render()},
     "rect-cancel":function(){S.detail.edit=false;render()},
     "rect-save":function(){rectSave()},

@@ -530,6 +530,7 @@ function dispatch(a, p, t) {
     case 'getConteo': return getConteo(me, p);
     case 'saveVentas': need(me, ['admin', 'supervisor', 'lider']); return saveVentas(me, p);
     case 'rectificar': need(me, ['admin', 'supervisor']); return rectificar(me, p);
+    case 'completarGeneral': return completarGeneral(me, p);
     case 'anular': need(me, ['admin']); return anular(me, p);
     case 'saveProducto': need(me, ['admin']); return saveProducto(me, p);
     case 'delProducto': need(me, ['admin']); return delProducto(me, p);
@@ -759,6 +760,7 @@ function saveConteo(me, p) {
     if (o.cierre && o.cierre.bano && (o.cierre.bano.papel === 'no' || o.cierre.bano.cli === 'no')) notify('bano', 'Baño / área de clientes: ' + neg, me.nombre + ' · ' + turno + ': ' + (o.cierre.bano.papel === 'no' ? 'Falta papel o jabón. ' : '') + (o.cierre.bano.cli === 'no' ? 'Área de clientes NO limpia. ' : '') + o.cierre.bano.txt, { para: 'admin,gerencia', negocio: neg, ref: 'conteo|' + id, email: true });
     if (o.cierre && o.cierre.fz && o.cierre.fz.ok === 'no') notify('freezer', 'Freezers con problema: ' + neg, me.nombre + ' · ' + turno + ': ' + o.cierre.fz.txt, { para: 'admin,gerencia', negocio: neg, ref: 'conteo|' + id, email: true });
     if (o.cierre && o.cierre.nov === 'si') notify('novedad', 'Novedad en el cierre: ' + neg, me.nombre + ' · ' + turno + ': ' + o.cierre.txt, { para: 'admin,gerencia', negocio: neg, ref: 'conteo|' + id, email: true });
+    if (turno === 'Semanal') correoConteoGeneral(o, me, 'Conteo general terminado', null);
     if (inicial) return { id: id, inicial: true };
     if (SOLO_CONSUMO(neg)) {
       if (o.nota) notify('faltan-insumos', 'Insumos que hacen falta: ' + neg, me.nombre + ': ' + o.nota, { para: 'admin,gerencia', negocio: neg, ref: 'conteo|' + id, email: true });
@@ -766,6 +768,57 @@ function saveConteo(me, p) {
     }
     notify('pendiente', 'Conteo listo para registrar ventas', neg + ' · ' + turno + ' · ' + fecha + ' (contó ' + me.nombre + '). Falta registrar las ventas.', { para: 'admin,nl:' + neg, negocio: neg, ref: 'conteo|' + id, email: true });
     return { id: id };
+  });
+}
+
+/* Correo a Aixa con lo que se contó en un conteo general (semanal). Si es una actualización, también lo que cambió. */
+var CORREO_CONTEOS = 'aixa@alconia.com';
+function correoConteoGeneral(c, me, asunto, cambios) {
+  try {
+    var cfg = getConfig(), to = String(cfg.emailConteos || CORREO_CONTEOS);
+    if (!to || MailApp.getRemainingDailyQuota() < 5) return;
+    var pm = productMap(), lineas = c.items.map(function (it) { return (pm[it[0]] ? pm[it[0]].nombre : it[0]) + ': ' + it[3]; });
+    var ceros = c.items.filter(function (it) { return Number(it[3]) === 0; }).length;
+    var cuerpo = asunto + '\n' + c.negocio + ' · ' + c.fecha + '\nContó: ' + me.nombre + '\nProductos: ' + c.items.length + ' (en 0: ' + ceros + ')\n';
+    if (cambios && cambios.length) cuerpo += '\nLO QUE CAMBIÓ:\n' + cambios.join('\n') + '\n';
+    cuerpo += '\nLO QUE SE CONTÓ:\n' + lineas.join('\n') + '\n\nAbrir la app: ' + appUrl();
+    MailApp.sendEmail({ to: to, name: 'Arqueo La Barra', subject: asunto + ': ' + c.negocio + ' · ' + c.fecha, body: cuerpo });
+  } catch (e) { }
+}
+/* Completar o actualizar un conteo general ya guardado (agregar productos nuevos, corregir lo que se olvidó) */
+function completarGeneral(me, p) {
+  need(me, ['admin', 'supervisor']);
+  return withLock(function () {
+    var row = findRowById('Conteos', p.id);
+    if (!row) fail('datos', 'No encontré ese conteo.');
+    var c = readRowObj('Conteos', row);
+    if (!negOk(me, c.negocio)) fail('permiso', 'No tienes acceso a ese conteo.');
+    if (c.turno !== 'Semanal') fail('datos', 'Solo se pueden completar los conteos generales.');
+    if (c.estado === 'anulado' || c.estado === 'arqueado') fail('datos', 'Este conteo ya está cerrado. Pide ayuda a administración.');
+    if (me.rol !== 'admin' && c.fecha < fechaMas(hoy(), -7)) fail('datos', 'Solo puedes actualizar conteos de los últimos 7 días.');
+    var pm = productMap(), idx = {}, cambios = [];
+    c.items.forEach(function (it, i) { idx[it[0]] = i; });
+    (p.items || []).forEach(function (x) {
+      var pid = String(x.pid || ''), fin = num(x.fin);
+      if (!pid || fin == null || fin < 0) fail('datos', 'Hay cantidades inválidas.');
+      var pr = pm[pid];
+      if (!pr || (pr.negocios || []).indexOf(c.negocio) < 0) fail('datos', 'Ese producto no es de ' + c.negocio + '.');
+      var nom = pr.nombre;
+      if (idx[pid] != null) {
+        var it = c.items[idx[pid]];
+        if (Number(it[3]) !== fin) { cambios.push(nom + ': ' + it[3] + ' → ' + r2(fin, 3)); c.items[idx[pid]] = [pid, it[1], it[2], r2(fin, 3), it[4]]; }
+      } else {
+        cambios.push(nom + ': (nuevo) ' + r2(fin, 3));
+        c.items.push([pid, 0, 0, r2(fin, 3), '']);
+        idx[pid] = c.items.length - 1;
+      }
+    });
+    if (!cambios.length) fail('datos', 'No hay cambios.');
+    c.rect = 1;
+    writeRow('Conteos', row, c);
+    bit(me.email, 'completar', c.id + ' · ' + cambios.join('; '));
+    correoConteoGeneral(c, me, 'Conteo general actualizado', cambios);
+    return { cambios: cambios.length, items: c.items.length };
   });
 }
 
@@ -1372,7 +1425,7 @@ function histDe(id) {
   readAll('Usuarios').forEach(function (u) { nm[u.email] = u.nombre + ' (' + u.rol + ')'; });
   vals.forEach(function (r) {
     var d = String(r[3]);
-    if (d.indexOf(id) === 0 && ['ventas', 'ventas-cambio', 'rectificar', 'anular'].indexOf(String(r[2])) > -1)
+    if (d.indexOf(id) === 0 && ['ventas', 'ventas-cambio', 'rectificar', 'anular', 'completar'].indexOf(String(r[2])) > -1)
       out.push({ ts: Number(r[0]) || 0, quien: nm[String(r[1])] || String(r[1]), accion: String(r[2]), detalle: d.slice(id.length + 1) });
   });
   return out.reverse().slice(0, 30);
