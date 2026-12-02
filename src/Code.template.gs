@@ -600,7 +600,7 @@ function notifsFor(me) {
 function sync(me) {
   migrarInsumos();
   migrarLaBarra();
-  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarAtalaFrio(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen();
+  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarAtalaFrio(); migrarLbCervezas(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen();
   var cfg = getConfig(), negs = visibleNegocios(me, cfg);
   var prods = getProductos().filter(function (r) { return r.activo; }).map(productoOut);
   if (scoped(me)) {
@@ -1136,6 +1136,22 @@ function migrarFsV6() {
       appendObj('Productos', { id: 'fs-' + maxId, nombre: x[0], cat: x[1], unidad: 'unid', factor: 1, tol: 0.02, costo: 0, critico: 0, negocios: ['Food Shop', 'Food Shop General'], orden: maxOrd, activo: 1 });
     });
     props().setProperty('MIG_FSLISTA_V6', '1');
+    cacheDrop();
+  });
+}
+/* Una sola vez: cervezas de la barra (las de Citrus) en los conteos generales de Griselda: 3 almacenes de La Barra + cuarto frío del Atala */
+var LB_CERVEZAS = ["Cerveza Presidente Dura 12 oz", "Cerveza Presidente Light 12 oz", "Cerveza Corona 12 oz", "Cerveza Corona Cero 12 oz", "Cerveza Modelo Rubia 12 oz", "Cerveza Modelo Negra 12 oz", "Cerveza One 12 oz", "Cerveza Stella Artois 12 oz", "Cerveza Michelob 12 oz"];
+function migrarLbCervezas() {
+  if (props().getProperty('MIG_LBCERV_V1')) return;
+  withLock(function () {
+    if (props().getProperty('MIG_LBCERV_V1')) return;
+    var neg = GEN_LB.concat([ATALA_FRIO]), ids = {};
+    readAll('Productos').forEach(function (p) { if (p.cat === 'Cervezas' && (p.negocios || []).indexOf(GEN_LB[0]) > -1) ids[normNom(p.nombre)] = 1; });
+    LB_CERVEZAS.forEach(function (n, i) {
+      if (ids[normNom(n)]) return;
+      appendObj('Productos', { id: 'gc-' + ('00' + (i + 1)).slice(-3), nombre: n, cat: 'Cervezas', unidad: 'unid', factor: 1, tol: 0.05, costo: 0, critico: 0, negocios: neg, orden: 290 + i + 1, activo: 1 });
+    });
+    props().setProperty('MIG_LBCERV_V1', '1');
     cacheDrop();
   });
 }

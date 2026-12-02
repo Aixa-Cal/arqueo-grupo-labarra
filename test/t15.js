@@ -7,7 +7,7 @@ const s=E.call('sync',{},A).data;
 const F='La Barra Atala Cuarto Frío';
 assert(s.config.negocios.includes(F),'negocio nuevo');
 assert.deepEqual(s.config.turnos[F],['Semanal']);assert.deepEqual(s.config.calendario[F],[1]);
-const cnt=n=>s.productos.filter(p=>(p.negocios||[]).includes(n)).length;
+const cnt=n=>s.productos.filter(p=>p.cat==='Almacén'&&(p.negocios||[]).includes(n)).length;
 const fr=cnt(F),ag=cnt('La Barra Atala General'),ay=cnt('La Barra Atalaya General'),mi=cnt('La Barra Miraflores General');
 console.log({fr,ag,ay,mi});
 assert(fr>=40&&fr<=60,'productos de frío');assert.equal(fr+ag,125,'nada se pierde');assert.equal(ay,125);assert.equal(mi,125);
