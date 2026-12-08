@@ -2,7 +2,7 @@
 var SEM_OBLIG=["Food Shop","Zona Presidente"];
 function semMios(){var m=S.me||{};if(m.rol==="supervisor"&&(m.negocios||[]).length)return m.negocios.filter(function(n){return !/ General$/.test(n)&&n!=="Car Wash"&&n!==ALM_NOM});return SEM_OBLIG}
 var ALM_NOM="Almacén";
-var SEM_GEN=["Food Shop General","Zona Presidente General","La Barra Atala General","La Barra Atala Cuarto Frío","La Barra Atalaya General","La Barra Miraflores General"];
+var SEM_GEN=["Food Shop General","Zona Presidente General",ALM_NAK,"La Barra Atala General","La Barra Atala Cuarto Frío","La Barra Atalaya General","La Barra Miraflores General"];
 var DIA_INI=["D","L","M","M","J","V","S"];
 function semLunes(h){return addDays(h,-((dow(h)+6)%7))}
 function semFechas(lun){var a=[];for(var i=0;i<7;i++)a.push(addDays(lun,i));return a}
@@ -52,7 +52,7 @@ function semTodo(){
 /* conteos semanales generales: estado de esta semana */
 function semGenerales(h,lun){
   var dom=addDays(lun,6);
-  var mios=semMios();return SEM_GEN.filter(function(n){return S.cfg.negocios.indexOf(n)>-1&&mios.indexOf(n.replace(/ General$/,""))>-1}).map(function(n){
+  var mios=semMios();return SEM_GEN.filter(function(n){return S.cfg.negocios.indexOf(n)>-1&&mios.indexOf(n===ALM_NAK?"Food Shop":n.replace(/ General$/,""))>-1}).map(function(n){
     var cal=(S.cfg.calendario&&S.cfg.calendario[n])||[],d=cal[0],c=S.conteos.filter(function(x){return x.negocio===n&&x.fecha>=lun&&x.fecha<=dom&&x.estado!=="anulado"})[0];
     var fe=(d==null)?"":addDays(lun,(d+6)%7),k,txt;
     if(c){k="ok";txt="Hecho"}

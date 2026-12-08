@@ -36,8 +36,9 @@ var GEN_LB = ['La Barra Atala General', 'La Barra Atalaya General', 'La Barra Mi
 var ATALA_FRIO = 'La Barra Atala Cuarto Frío';   // conteo semanal aparte del cuarto frío del Atala (Griselda, lunes)
 var GEN_LB_ALL = GEN_LB.concat([ATALA_FRIO]);
 var ZP_GEN = 'Zona Presidente General';   // conteo semanal aparte de Zona Presidente (martes, Griselda)
-var SIN_CIERRE = ['Food Shop General', ZP_GEN].concat(GEN_LB_ALL);
-function SOLO_CONSUMO(n) { return INSUMOS.indexOf(n) > -1 || GEN_LB_ALL.indexOf(n) > -1; }
+var ALM_NAK = 'Almacén General Nakamoto';   // conteo semanal del almacén general de Nakamoto (bebidas fuera del Food Shop; martes, Griselda)
+var SIN_CIERRE = ['Food Shop General', ZP_GEN, ALM_NAK].concat(GEN_LB_ALL);
+function SOLO_CONSUMO(n) { return INSUMOS.indexOf(n) > -1 || GEN_LB_ALL.indexOf(n) > -1 || n === ALM_NAK; }
 var CAT_CONSUMO = 'Insumos para café', CAT_ALMACEN = 'Almacén';   // dentro de ese conteo se controla solo el consumo, sin ventas
 var INSUMOS_PRODUCTOS = [
   { id: 'cw-001', nombre: 'Shampoo (libras)', u: 'lb' },
@@ -531,6 +532,7 @@ function dispatch(a, p, t) {
     case 'saveVentas': need(me, ['admin', 'supervisor', 'lider']); return saveVentas(me, p);
     case 'rectificar': need(me, ['admin', 'supervisor']); return rectificar(me, p);
     case 'completarGeneral': return completarGeneral(me, p);
+    case 'nuevoProductoConteo': return nuevoProductoConteo(me, p);
     case 'anular': need(me, ['admin']); return anular(me, p);
     case 'saveProducto': need(me, ['admin']); return saveProducto(me, p);
     case 'delProducto': need(me, ['admin']); return delProducto(me, p);
@@ -600,7 +602,7 @@ function notifsFor(me) {
 function sync(me) {
   migrarInsumos();
   migrarLaBarra();
-  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarAtalaFrio(); migrarLbCervezas(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen();
+  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarAtalaFrio(); migrarLbCervezas(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen(); migrarAlmNak();
   var cfg = getConfig(), negs = visibleNegocios(me, cfg);
   var prods = getProductos().filter(function (r) { return r.activo; }).map(productoOut);
   if (scoped(me)) {
@@ -794,7 +796,7 @@ function completarGeneral(me, p) {
     var c = readRowObj('Conteos', row);
     if (!negOk(me, c.negocio)) fail('permiso', 'No tienes acceso a ese conteo.');
     if (c.turno !== 'Semanal') fail('datos', 'Solo se pueden completar los conteos generales.');
-    if (c.estado === 'anulado' || c.estado === 'arqueado') fail('datos', 'Este conteo ya está cerrado. Pide ayuda a administración.');
+    if (c.estado === 'anulado' || (c.estado === 'arqueado' && !SOLO_CONSUMO(c.negocio))) fail('datos', 'Este conteo ya está cerrado. Pide ayuda a administración.');
     if (me.rol !== 'admin' && c.fecha < fechaMas(hoy(), -7)) fail('datos', 'Solo puedes actualizar conteos de los últimos 7 días.');
     var pm = productMap(), idx = {}, cambios = [];
     c.items.forEach(function (it, i) { idx[it[0]] = i; });
@@ -815,6 +817,7 @@ function completarGeneral(me, p) {
     });
     if (!cambios.length) fail('datos', 'No hay cambios.');
     c.rect = 1;
+    if (c.estado === 'arqueado' && SOLO_CONSUMO(c.negocio)) { var cons = consumoDe(c, pm); c.res = cons.res; c.resumen = cons.resumen; }
     writeRow('Conteos', row, c);
     bit(me.email, 'completar', c.id + ' · ' + cambios.join('; '));
     correoConteoGeneral(c, me, 'Conteo general actualizado', cambios);
@@ -1078,6 +1081,63 @@ function migrarAtalaFrio() {
     setConfigKey('negocios', ng); setConfigKey('turnos', t); setConfigKey('limites', l); setConfigKey('calendario', cal);
     props().setProperty('MIG_ATALAFRIO_V1', '1');
     cacheDrop();
+  });
+}
+/* Una sola vez: conteo semanal del Almacén General de Nakamoto (martes, Griselda). Empieza con los mismos productos del Food Shop General */
+function migrarAlmNak() {
+  if (props().getProperty('MIG_ALMNAK_V1')) return;
+  withLock(function () {
+    if (props().getProperty('MIG_ALMNAK_V1')) return;
+    readAll('Productos').forEach(function (p) {
+      var a = p.negocios || [];
+      if (a.indexOf('Food Shop General') < 0 || a.indexOf(ALM_NAK) > -1) return;
+      p.negocios = a.concat([ALM_NAK]);
+      writeRow('Productos', p._row, p);
+    });
+    var cfg = getConfig(), ng = cfg.negocios || [], t = cfg.turnos || {}, l = cfg.limites || {}, cal = cfg.calendario || {};
+    if (ng.indexOf(ALM_NAK) < 0) { var ix = ng.indexOf(ZP_GEN); if (ix < 0) ix = ng.indexOf('Food Shop General'); ng.splice(ix > -1 ? ix + 1 : ng.length, 0, ALM_NAK); }
+    t[ALM_NAK] = ['Semanal']; l[ALM_NAK + '|Semanal'] = '23:30'; cal[ALM_NAK] = [2];
+    setConfigKey('negocios', ng); setConfigKey('turnos', t); setConfigKey('limites', l); setConfigKey('calendario', cal);
+    /* Las supervisoras que hacen el conteo general del Food Shop también ven el del almacén */
+    readAll('Usuarios').forEach(function (u) {
+      var n = u.negocios || [];
+      if (u.rol === 'supervisor' && n.indexOf('Food Shop General') > -1 && n.indexOf(ALM_NAK) < 0) { u.negocios = n.concat([ALM_NAK]); writeRow('Usuarios', u._row, u); }
+    });
+    props().setProperty('MIG_ALMNAK_V1', '1');
+    cacheDrop();
+  });
+}
+/* Producto nuevo creado durante un conteo general (supervisión). Queda solo en ese conteo y le llega un correo a Aixa para revisar el nombre. */
+var UNIDADES_NUEVO = ['unid', 'caja', 'paquete', 'botella', 'lb', 'gal'];
+function nuevoProductoConteo(me, p) {
+  need(me, ['admin', 'supervisor']);
+  var neg = String(p.negocio || ''), cfg = getConfig();
+  if ((cfg.negocios || []).indexOf(neg) < 0 || ((cfg.turnos || {})[neg] || []).indexOf('Semanal') < 0) fail('datos', 'Solo se pueden agregar productos en los conteos generales.');
+  if (!negOk(me, neg)) fail('permiso', 'No tienes acceso a ese negocio.');
+  var nombre = String(p.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (nombre.length < 3) fail('datos', 'Escribe el nombre del producto.');
+  var unidad = UNIDADES_NUEVO.indexOf(String(p.unidad)) > -1 ? String(p.unidad) : 'unid';
+  return withLock(function () {
+    var todos = readAll('Productos'), clave = normNom(nombre), maxId = 0, ya = null;
+    todos.forEach(function (x) {
+      var m = /^nv-(\d+)$/.exec(String(x.id)); if (m) maxId = Math.max(maxId, +m[1]);
+      if (Number(x.activo) !== 0 && normNom(x.nombre) === clave) ya = x;
+    });
+    if (ya) {
+      if ((ya.negocios || []).indexOf(neg) < 0) { ya.negocios = (ya.negocios || []).concat([neg]); writeRow('Productos', ya._row, ya); cacheDrop(); }
+      return { producto: { id: ya.id, nombre: ya.nombre, cat: ya.cat, unidad: ya.unidad, negocios: ya.negocios, orden: ya.orden, critico: ya.critico, factor: ya.factor }, existia: true };
+    }
+    var o = { id: 'nv-' + (maxId + 1), nombre: nombre, cat: 'NUEVOS (POR REVISAR)', unidad: unidad, factor: 1, tol: 0.02, costo: 0, critico: 0, negocios: [neg], orden: 9000 + maxId + 1, activo: 1 };
+    appendObj('Productos', o);
+    cacheDrop();
+    bit(me.email, 'producto-nuevo', o.id + ' ' + nombre + ' · ' + neg);
+    notify('producto', 'Producto nuevo para revisar: ' + nombre, me.nombre + ' agregó «' + nombre + '» (' + unidad + ') al contar ' + neg + '. Revisa y corrige el nombre en Catálogo.', { para: 'admin', negocio: neg, email: false });
+    try {
+      var to = String(cfg.emailConteos || CORREO_CONTEOS);
+      if (to && MailApp.getRemainingDailyQuota() >= 5) MailApp.sendEmail({ to: to, name: 'Arqueo La Barra', subject: 'Producto nuevo para revisar: ' + nombre,
+        body: me.nombre + ' agregó un producto nuevo mientras contaba.\n\nProducto: ' + nombre + '\nUnidad: ' + unidad + '\nConteo: ' + neg + '\n\nRevisa el nombre y corrígelo en Catálogo (categoría «NUEVOS (POR REVISAR)»).\n\nAbrir la app: ' + appUrl() });
+    } catch (e) { }
+    return { producto: o };
   });
 }
 /* Una sola vez: conteo semanal aparte de Zona Presidente (martes). Usa los mismos productos de Zona Presidente */

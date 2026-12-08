@@ -15,7 +15,8 @@ function prodsFor(neg){
 }
 function newDraft(){return {negocio:"",turno:"",fecha:today(),vals:{},base:null,id:null,fcat:null,fmode:""}}
 var CIERRE=["Revisé las áreas","Rellené lo necesario","El turno completó sus limpiezas","Dejé los equipos cargando y en orden","Cerré el sistema e hice el cierre de caja","Dejé los baños limpios y los safacones listos"];
-var SOLO_CAL=["Food Shop General","Zona Presidente General","La Barra Atala General","La Barra Atala Cuarto Frío","La Barra Atalaya General","La Barra Miraflores General"];
+var ALM_NAK="Almacén General Nakamoto";
+var SOLO_CAL=["Food Shop General","Zona Presidente General",ALM_NAK,"La Barra Atala General","La Barra Atala Cuarto Frío","La Barra Atalaya General","La Barra Miraflores General"];
 function conCierre(neg){return !!neg&&INSUMOS.indexOf(neg)<0&&SOLO_CAL.indexOf(neg)<0}
 function conCafe(neg){return (esLB(neg)&&neg!=="La Barra Miraflores")||neg==="Food Shop"}
 function conBano(neg){return neg==="La Barra Atala"||neg==="La Barra Miraflores"}
@@ -174,7 +175,30 @@ function contarHTML(){
       '<p><b>Hay ahora</b> = cuántos ves ahora'+(esLB(d.negocio)?' (todo: sandwichera y almacén)':'')+'.</p><p><b>Llegó hoy</b> = lo que te entregaron hoy. Si no llegó nada, déjalo en 0.</p></div>'+
     (!conDoble()&&list.some(function(p){return !(d.vals[p.id]||{}).src})?'<div class="banner">Es tu <b>primer conteo</b> de algunos productos: solo escribe cuántos <b>quedan</b>. La app hace las cuentas.</div>':'')+
     '<div class="plist">'+cards+'</div><p class="banner" id="fempty" hidden>Ningún producto coincide con el filtro.</p>'+
+    (d.turno==="Semanal"?npHTML(d.negocio):'')+
     (INSUMOS.indexOf(d.negocio)>-1?'<div class="panel"><div class="field"><label class="lbl" for="cnota">¿Qué te hace falta? (opcional)</label><textarea id="cnota" rows="3" maxlength="300" placeholder="Ej. Falta cera, 2 esponjas y una lija 3000">'+esc(d.nota||"")+'</textarea><p class="hint">Administración recibe este aviso. Escribe lo que necesites, esté o no en la lista.</p></div></div>':(conCierre(d.negocio)?cierreHTML():''));
+}
+/* Agregar un producto que no está en la lista (solo en conteos generales, supervisión o administración) */
+function npHTML(neg){
+  if(!canRect())return "";
+  if(!(S.np&&S.np.neg===neg))return '<button type="button" class="btn ghost" data-act="np-open" data-neg="'+esc(neg)+'" style="margin:10px 0">+ Agregar un producto que no está en la lista</button>';
+  return '<div class="panel"><h3>Producto nuevo</h3><p class="sub">Escríbelo como dice el empaque. A Aixa le llega un aviso para revisar el nombre.</p>'+
+    '<div class="field"><label class="lbl" for="np-nom">Nombre</label><input id="np-nom" maxlength="80" placeholder="Ej. Malta Morena 12 oz" autocomplete="off"></div>'+
+    '<div class="field"><label class="lbl" for="np-uni">Se cuenta por</label><select id="np-uni"><option value="unid">Unidad</option><option value="caja">Caja</option><option value="paquete">Paquete</option><option value="botella">Botella</option><option value="lb">Libra</option><option value="gal">Galón</option></select></div>'+
+    '<div class="btnrow"><button type="button" class="btn" data-act="np-save">Agregar</button><button type="button" class="btn ghost" data-act="np-cancel">Cancelar</button></div></div>';
+}
+async function npSave(){
+  var nom=(document.getElementById("np-nom")||{}).value||"",uni=(document.getElementById("np-uni")||{}).value||"unid",neg=S.np&&S.np.neg;
+  if(nom.trim().length<3)return toast("Escribe el nombre del producto.");
+  try{
+    var r=await api("nuevoProductoConteo",{negocio:neg,nombre:nom.trim(),unidad:uni}),p=r.producto,ya=prodById(p.id);
+    if(ya)ya.negocios=p.negocios;else S.productos.push(p);
+    S.np=null;
+    if(S.draft&&S.draft.negocio===neg&&!S.draft.vals[p.id])S.draft.vals[p.id]={ini:"",ent:"",fin:"",src:""};
+    if(S.detail&&S.detail.comp&&S.detail.comp.vals[p.id]==null)S.detail.comp.vals[p.id]="";
+    toast(r.existia?"Ese producto ya existía: ya está en la lista.":"✓ Agregado: "+p.nombre);render();
+    var el=document.getElementById("card-"+p.id)||document.querySelector('[data-comp="'+p.id+'"]');if(el){el.scrollIntoView({block:"center"});var i=el.querySelector?el.querySelector("input"):null;(i||el).focus&&(i||el).focus()}
+  }catch(e){toast(errMsg(e))}
 }
 function pasoHTML(list){
   var d=S.draft,n=list.length,i=Math.min(Math.max(+d.paso||0,0),n-1),p=list[i],last=i===n-1;d.paso=i;

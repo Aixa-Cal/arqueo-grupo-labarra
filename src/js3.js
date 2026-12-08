@@ -337,7 +337,7 @@ function csvCitrus(c){
   c.items.forEach(function(it){var p=prodById(it.pid);rows.push([it.nombre,(p&&+p.costo)||0,+it.fin||0,"","",""])});
   xlsxDown("Citrus_Inventario_"+slug(c.negocio.replace(/ General$/,""))+"_"+c.fecha+".xlsx","Lista de Inventario",rows);
 }
-function esGeneralLB(n){return /^La Barra .* (General|Cuarto Frío)$/.test(n||"")}
+function esGeneralLB(n){return /^La Barra .* (General|Cuarto Frío)$/.test(n||"")||n===ALM_NAK}
 function estTxt(e){return {inicial:"Conteo inicial",contado:"Esperando ventas",arqueado:"Arqueado",anulado:"Anulado"}[e]||e}
 function slug(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Za-z0-9]+/g,"_").replace(/^_|_$/g,"")}
 function csvDet(c){
@@ -397,12 +397,12 @@ function detalleHTML(){
   var kp=(c.estado==="arqueado"&&rs.consumo)?'<div class="panel"><div class="stat"><div class="sbox good"><b>'+fmt(rs.total||0)+'</b><span>Consumo total</span></div></div><p class="sub">Insumos sin POS: se controla lo que se consumió en el período (había + entró − quedan).</p></div>':c.estado==="arqueado"?'<div class="stat"><div class="sbox good"><b>'+(rs.ok||0)+'</b><span>OK</span></div><div class="sbox"><b>'+(rs.rev||0)+'</b><span>Por revisar</span></div><div class="sbox bad"><b>'+(rs.crit||0)+'</b><span>Críticos</span></div><div class="sbox"><b>'+money(rs.faltante||0)+'</b><span>Faltante estimado</span></div></div>':
     '<div class="panel"><div>'+estadoChip(c)+'</div>'+(c.estado==="contado"?'<p class="sub">Falta registrar las ventas para arquear este conteo.</p>':(c.estado==="inicial"?'<p class="sub">Conteo inicial: es el punto de partida. Se arquea desde el siguiente conteo, no necesita ventas.</p>':""))+'</div>';
   var table="";
-  var puedeComp=c.turno==="Semanal"&&(almSup()||isAdmin())&&c.estado!=="anulado"&&c.estado!=="arqueado";
+  var puedeComp=c.turno==="Semanal"&&(almSup()||isAdmin())&&c.estado!=="anulado"&&(c.estado!=="arqueado"||!!(c.resumen||{}).consumo);
   if(d.comp&&puedeComp){
     var cur={};c.items.forEach(function(it){cur[it.pid]=it.fin});
     var rowsC=prodsFor(c.negocio).map(function(p){var esN=cur[p.id]==null,v=d.comp.vals[p.id];if(v==null)v=esN?"":String(cur[p.id]);
       return '<tr><td>'+esc(p.nombre)+(esN?' <span class="chip" style="background:#fde68a">Nuevo</span>':"")+'</td><td class="n"><input inputmode="decimal" data-comp="'+esc(p.id)+'" value="'+esc(v)+'" placeholder="'+(esN?"cuántos hay":"")+'"></td></tr>'}).join("");
-    table='<div class="panel rt"><h3>Completar conteo</h3><p class="sub">Los productos <b>nuevos</b> salen marcados. Escribe cuántos hay y toca <b>Guardar</b>. Lo que cambies queda guardado y le llega un correo a administración.</p><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Contado</th></tr></thead><tbody>'+rowsC+'</tbody></table></div><div class="btnrow"><button class="btn" data-act="comp-save">Guardar cambios</button><button class="btn ghost" data-act="comp-cancel">Cancelar</button></div></div>';
+    table='<div class="panel rt"><h3>Completar conteo</h3><p class="sub">Los productos <b>nuevos</b> salen marcados. Escribe cuántos hay y toca <b>Guardar</b>. Lo que cambies queda guardado y le llega un correo a administración.</p><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Contado</th></tr></thead><tbody>'+rowsC+'</tbody></table></div>'+npHTML(c.negocio)+'<div class="btnrow"><button class="btn" data-act="comp-save">Guardar cambios</button><button class="btn ghost" data-act="comp-cancel">Cancelar</button></div></div>';
   }else if(d.edit){
     table='<div class="panel rt"><h3>Rectificar conteo</h3><p class="sub">Cambia solo lo que estuvo mal. Queda guardado quién lo cambió y por qué.</p><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Había</th><th class="n">Entró</th><th class="n">Quedan</th></tr></thead><tbody>'+
       c.items.map(function(it){var ch=d.cambios[it.pid]||{};
@@ -414,7 +414,7 @@ function detalleHTML(){
     var order={"CRÍTICO":0,"REVISAR":1,"OK":2};
     var rows=c.res.slice().sort(function(a,b){return order[a[11]]-order[b[11]]}).map(function(x){
       return '<tr><td>'+esc(x[1])+(x[13]>0?'<small style="display:block;color:var(--muted)">incluye '+fmt(x[13])+' declarados (merma/traspaso)</small>':'')+'</td><td class="n">'+fmt(x[7])+'</td><td class="n">'+fmt(x[8])+'</td><td class="n">'+(x[9]>0?"+":"")+fmt(x[9])+'</td><td>'+pill(x[11])+'</td></tr>'}).join("");
-    if(rs.consumo)table='<div class="panel"><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Había</th><th class="n">Entró</th><th class="n">Quedan</th><th class="n">Consumo</th></tr></thead><tbody>'+c.res.map(function(x){return '<tr><td>'+esc(x[1])+'</td><td class="n">'+fmt(x[3])+'</td><td class="n">'+fmt(x[4])+'</td><td class="n">'+fmt(x[5])+'</td><td class="n"><b>'+fmt(x[7])+' '+esc(x[2])+'</b></td></tr>'}).join("")+'</tbody></table></div></div>';
+    if(rs.consumo)table='<div class="panel"><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Había</th><th class="n">Entró</th><th class="n">Quedan</th><th class="n">Consumo</th></tr></thead><tbody>'+c.res.map(function(x){return '<tr><td>'+esc(x[1])+'</td><td class="n">'+fmt(x[3])+'</td><td class="n">'+fmt(x[4])+'</td><td class="n">'+fmt(x[5])+'</td><td class="n"><b>'+fmt(x[7])+' '+esc(x[2])+'</b></td></tr>'}).join("")+'</tbody></table></div></div>'+(puedeComp?'<button class="btn" data-act="comp-start">Completar o actualizar este conteo</button>':"");
     else table='<div class="panel"><div class="tw"><table><thead><tr><th>Producto</th><th class="n">Salió</th><th class="n">Debía</th><th class="n">Dif.</th><th>Estado</th></tr></thead><tbody>'+rows+'</tbody></table></div><p class="note">Dif. positiva = faltan unidades. «Debía» = ventas × lo que gasta cada venta.</p></div>';
   }else if(c.turno==="Semanal"){
     var rows3=c.items.map(function(it){return '<tr><td>'+esc(it.nombre)+'</td><td class="n">'+fmt(it.fin)+'</td></tr>'}).join("");
