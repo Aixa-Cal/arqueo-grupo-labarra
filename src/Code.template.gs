@@ -603,7 +603,7 @@ function notifsFor(me) {
 function sync(me) {
   migrarInsumos();
   migrarLaBarra();
-  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarAtalaFrio(); migrarLbCervezas(); waTrigger(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen(); migrarAlmNak();
+  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarFsV7(); migrarAtalaFrio(); migrarLbCervezas(); migrarLbMichelob(); waTrigger(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen(); migrarAlmNak();
   var cfg = getConfig(), negs = visibleNegocios(me, cfg);
   var prods = getProductos().filter(function (r) { return r.activo; }).map(productoOut);
   if (scoped(me)) {
@@ -1200,6 +1200,25 @@ function migrarFsV6() {
     cacheDrop();
   });
 }
+var FS_V7_NUEVOS = [["HERSHEY COOKIE - COOKIES N CREME", "SNACKS / ALIMENTOS"], ["BAILEYS ORIGINAL", "LICORES / BEBIDAS ALCOHÓLICAS"], ["BUZZBALLZ CHOC TEASE 200 ML", "BEBIDAS SIN ALCOHOL / MIXERS"]];
+function migrarFsV7() {
+  if (props().getProperty('MIG_FSLISTA_V7')) return;
+  withLock(function () {
+    if (props().getProperty('MIG_FSLISTA_V7')) return;
+    var maxId = 0, maxOrd = 0, ids = {};
+    readAll('Productos').forEach(function (p) {
+      var m = /^fs-(\d+)$/.exec(String(p.id)); if (m) maxId = Math.max(maxId, +m[1]);
+      if ((p.negocios || []).indexOf('Food Shop') > -1) { maxOrd = Math.max(maxOrd, Number(p.orden) || 0); ids[normNom(p.nombre)] = p; }
+    });
+    FS_V7_NUEVOS.forEach(function (x) {
+      if (ids[normNom(x[0])]) return;
+      maxId++; maxOrd++;
+      appendObj('Productos', { id: 'fs-' + maxId, nombre: x[0], cat: x[1], unidad: 'unid', factor: 1, tol: 0.02, costo: 0, critico: 0, negocios: ['Food Shop', 'Food Shop General'], orden: maxOrd, activo: 1 });
+    });
+    props().setProperty('MIG_FSLISTA_V7', '1');
+    cacheDrop();
+  });
+}
 /* Una sola vez: cervezas de la barra (las de Citrus) en los conteos generales de Griselda: 3 almacenes de La Barra + cuarto frío del Atala */
 var LB_CERVEZAS = ["Cerveza Presidente Dura 12 oz", "Cerveza Presidente Light 12 oz", "Cerveza Corona 12 oz", "Cerveza Corona Cero 12 oz", "Cerveza Modelo Rubia 12 oz", "Cerveza Modelo Negra 12 oz", "Cerveza One 12 oz", "Cerveza Stella Artois 12 oz", "Cerveza Michelob 12 oz"];
 function migrarLbCervezas() {
@@ -1213,6 +1232,18 @@ function migrarLbCervezas() {
       appendObj('Productos', { id: 'gc-' + ('00' + (i + 1)).slice(-3), nombre: n, cat: 'Cervezas', unidad: 'unid', factor: 1, tol: 0.05, costo: 0, critico: 0, negocios: neg, orden: 290 + i + 1, activo: 1 });
     });
     props().setProperty('MIG_LBCERV_V1', '1');
+    cacheDrop();
+  });
+}
+/* Una sola vez: Michelob en el conteo diario de cerveza de las 3 barras (pedido de Aixa 9 dic) */
+function migrarLbMichelob() {
+  if (props().getProperty('MIG_LBMICH_V1')) return;
+  withLock(function () {
+    if (props().getProperty('MIG_LBMICH_V1')) return;
+    var neg = ['La Barra Atala', 'La Barra Atalaya', 'La Barra Miraflores'], hay = false;
+    readAll('Productos').forEach(function (p) { if (p.cat === 'Cervezas' && normNom(p.nombre) === 'CERVEZA MICHELOB' && (p.negocios || []).indexOf(neg[0]) > -1) hay = true; });
+    if (!hay) appendObj('Productos', { id: 'lb-21', nombre: 'Cerveza Michelob', cat: 'Cervezas', unidad: 'unid', factor: 1, tol: 0.02, costo: 0, critico: 0, negocios: neg, orden: 21, activo: 1 });
+    props().setProperty('MIG_LBMICH_V1', '1');
     cacheDrop();
   });
 }
