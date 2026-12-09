@@ -276,6 +276,7 @@ function instalar() {
     if (t.getHandlerFunction() === 'revisarPendientes') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('revisarPendientes').timeBased().everyHours(1).create();
+  props().deleteProperty('MIG_WATRIG_V1'); waTrigger();
   cacheDrop();
   Logger.log('Listo. Administrador: ' + owner + ' · Productos: ' + readAll('Productos').length);
   return 'Instalado. Ahora publica la app como aplicación web.';
@@ -602,7 +603,7 @@ function notifsFor(me) {
 function sync(me) {
   migrarInsumos();
   migrarLaBarra();
-  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarAtalaFrio(); migrarLbCervezas(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen(); migrarAlmNak();
+  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarAtalaFrio(); migrarLbCervezas(); waTrigger(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen(); migrarAlmNak();
   var cfg = getConfig(), negs = visibleNegocios(me, cfg);
   var prods = getProductos().filter(function (r) { return r.activo; }).map(productoOut);
   if (scoped(me)) {
@@ -1899,6 +1900,105 @@ function markRead(me, p) {
     });
     return { ok: true };
   });
+}
+
+
+/* ============================ avisos por WhatsApp ============================
+   La app calcula quién debe recibir un recordatorio (antes de cerrar el turno) o una alerta (no se contó).
+   Cada 15 min deja los avisos pendientes en un correo «[ARQUEO-WA]» a la cuenta de La Barra; una tarea programada lo lee
+   y los envía por WhatsApp (Bird) con las plantillas «recordatorio_conteo» y «alerta_conteo_faltante». */
+var WA_ANTES = 60;   // el recordatorio sale 60 min antes de la hora límite del conteo
+function waMin(h) { var p = String(h).split(':'); return (+p[0]) * 60 + (+p[1]); }
+function waHora(h) { var p = String(h).split(':'), H = +p[0]; return ((H % 12) || 12) + ':' + p[1] + (H >= 12 ? ' PM' : ' AM'); }
+function waEnviados() { try { return JSON.parse(props().getProperty('WA_SENT') || '{}'); } catch (e) { return {}; } }
+function waDestinos(neg, turno, tipo) {
+  var T = (String(turno).match(/^Turno (\d)/) || [])[1] || (/^Turno único/.test(turno) ? '2' : '');
+  var cfg = getConfig(), sin = ((cfg.avisosWa && cfg.avisosWa.sinAlerta) || ['jisela']).map(function (x) { return String(x).toLowerCase(); });
+  var fszp = neg === 'Food Shop' || neg === 'Zona Presidente';
+  var out = [];
+  readAll('Usuarios').forEach(function (u) {
+    if (u.estado !== 'aprobado') return;
+    var tel = String(u.telefono || '').replace(/\D/g, ''); if (tel.length < 10) return;
+    if ((u.negocios || []).indexOf(neg) < 0) return;
+    var primer = String(u.nombre || '').split(' ')[0];
+    if (turno === 'Semanal') { if (tipo === 'rec') out.push({ nombre: primer, tel: tel, rol: u.rol }); return; }
+    var cubre = !(u.turnos || []).length || !T || u.turnos.indexOf(T) > -1;
+    var cuenta = (u.rol === 'colaborador' || (u.rol === 'lider' && !fszp)) && cubre;
+    var jefe = u.rol === 'lider' && fszp;   // la líder del Food Shop y de Zona Presidente recibe la alerta de cualquier turno
+    if (tipo === 'rec' ? cuenta : (cuenta || jefe)) {
+      if (tipo === 'alerta' && sin.indexOf(primer.toLowerCase()) > -1) return;
+      out.push({ nombre: primer, tel: tel, rol: u.rol });
+    }
+  });
+  return out;
+}
+function waQuienToca(neg, turno) {
+  var d = waDestinos(neg, turno, 'rec').filter(function (x) { return x.rol !== 'lider' || neg.indexOf('La Barra') === 0; });
+  return d.length ? d.map(function (x) { return x.nombre; }).join(' / ') : 'quien cubre el turno';
+}
+function avisosWhatsApp() {
+  var cfg = getConfig(), h = hoy(), ayer = fechaMas(h, -1), ahora = new Date();
+  var min = waMin(Utilities.formatDate(ahora, TZ, 'HH:mm'));
+  var recientes = readRecentConteos(3), env = waEnviados(), t0 = now(), cola = [];
+  Object.keys(env).forEach(function (k) { if (t0 - env[k] > 4 * 86400000) delete env[k]; });
+  function dia(f) { return new Date(f + 'T12:00:00Z').getUTCDay(); }
+  function hecho(neg, t, f) { return recientes.some(function (c) { return c.negocio === neg && c.turno === t && c.fecha === f && c.estado !== 'anulado'; }); }
+  cfg.negocios.forEach(function (neg) {
+    (cfg.turnos[neg] || []).forEach(function (t) {
+      var lim = cfg.limites[neg + '|' + t]; if (!lim) return;
+      var calN = cfg.calendario && cfg.calendario[neg];
+      var L = waMin(lim);
+      [ayer, h].forEach(function (f) {
+        if (Array.isArray(calN) && calN.indexOf(dia(f)) < 0) return;
+        if (hecho(neg, t, f)) return;
+        if (t === 'Semanal') {   // conteo semanal: aviso a las 7:00 del día que toca
+          if (f !== h || min < 420 || min >= 450) return;
+          var refS = 'rec|' + f + '|' + neg + '|' + t;
+          if (env[refS]) return;
+          waDestinos(neg, t, 'rec').forEach(function (d) {
+            cola.push({ tipo: 'recordatorio', ref: refS + '|' + d.tel, tel: d.tel, nombre: d.nombre, tienda: neg.replace(/ General$/, '') + ' (conteo semanal)', momento: 'conteo semanal de hoy', hora: waHora(lim) });
+          });
+          env[refS] = t0; return;
+        }
+        var desdeLim = f === h ? min - L : 1440 - L + min;   // minutos desde la hora límite
+        var momento = 'cierre del ' + String(t).replace(/ \(.*\)$/, '');
+        if (f === h && min >= L - WA_ANTES && min < L) {
+          var refR = 'rec|' + f + '|' + neg + '|' + t;
+          if (env[refR]) return;
+          waDestinos(neg, t, 'rec').forEach(function (d) {
+            cola.push({ tipo: 'recordatorio', ref: refR + '|' + d.tel, tel: d.tel, nombre: d.nombre, tienda: neg, momento: momento, hora: waHora(lim) });
+          });
+          env[refR] = t0;
+        } else if (desdeLim >= 0 && desdeLim <= 180) {
+          var refA = 'alerta|' + f + '|' + neg + '|' + t;
+          if (env[refA]) return;
+          var quien = waQuienToca(neg, t);
+          waDestinos(neg, t, 'alerta').forEach(function (d) {
+            cola.push({ tipo: 'alerta', ref: refA + '|' + d.tel, tel: d.tel, nombre: d.nombre, tienda: neg, turno: t, fecha: f, persona: quien });
+          });
+          env[refA] = t0;
+        }
+      });
+    });
+  });
+  props().setProperty('WA_SENT', JSON.stringify(env));
+  if (!cola.length) return 0;
+  try {
+    if (MailApp.getRemainingDailyQuota() < 5) return 0;
+    var lineas = cola.map(function (x) { return (x.tipo === 'alerta' ? '⚠️ Alerta a ' : '⏰ Recordatorio a ') + x.nombre + ' · ' + x.tienda + (x.turno ? ' · ' + x.turno : ''); }).join('\n');
+    MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), name: 'Arqueo La Barra', subject: '[ARQUEO-WA] ' + cola.length + ' avisos por enviar',
+      body: 'Avisos de WhatsApp por enviar (los envía la tarea programada; no respondas este correo).\n\n' + lineas + '\n\nJSON:\n' + JSON.stringify(cola) });
+  } catch (e) { }
+  return cola.length;
+}
+/* Crea (una sola vez) el reloj que revisa cada 15 min si toca avisar por WhatsApp */
+function waTrigger() {
+  if (props().getProperty('MIG_WATRIG_V1')) return;
+  try {
+    var hay = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'avisosWhatsApp'; });
+    if (!hay) ScriptApp.newTrigger('avisosWhatsApp').timeBased().everyMinutes(15).create();
+    props().setProperty('MIG_WATRIG_V1', '1');
+  } catch (e) { }
 }
 
 /* ============================ revisión automática (cada hora) ============================ */

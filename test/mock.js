@@ -24,7 +24,7 @@ function makeEnv(opts){
     DriveApp:(()=>{const files={};let n=0;const folder={createFile:b=>{const id='f'+(++n);files[id]=b;return {getId:()=>id}}};return {getFoldersByName:()=>({hasNext:()=>true,next:()=>folder}),createFolder:()=>folder,getFileById:id=>({getBlob:()=>files[id]})}})(),
     MailApp:{sendEmail:m=>mails.push(m),getRemainingDailyQuota:()=>100-mails.length},
     Session:{getEffectiveUser:()=>({getEmail:()=>'dueno@gmail.com'})},
-    ScriptApp:{getService:()=>({getUrl:()=>'https://script.google.com/macros/s/X/exec'}),getProjectTriggers:()=>triggers,deleteTrigger(){},newTrigger:()=>({timeBased:()=>({everyHours:()=>({create(){triggers.push({getHandlerFunction:()=>'revisarPendientes'})}})})})},
+    ScriptApp:{getService:()=>({getUrl:()=>'https://script.google.com/macros/s/X/exec'}),getProjectTriggers:()=>triggers,deleteTrigger(){},newTrigger:fn=>({timeBased:()=>({everyHours:()=>({create(){triggers.push({getHandlerFunction:()=>fn})}}),everyMinutes:()=>({create(){triggers.push({getHandlerFunction:()=>fn})}})})})},
     ContentService:{MimeType:{TEXT:"TEXT"},createTextOutput:(t)=>({setMimeType(){return this},getContent:()=>t})},
     HtmlService:{createHtmlOutputFromFile:()=>({setTitle(){return this},addMetaTag(){return this},setXFrameOptionsMode(){return this}}),XFrameOptionsMode:{ALLOWALL:1}},
     Logger:{log(){}},
