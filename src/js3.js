@@ -42,7 +42,7 @@ function waBtns(r){
   if(!gente.length)return "";
   var url=location.origin+location.pathname;
   return '<div class="wabox">'+gente.map(function(c){
-    var msg="Hola "+c.nombre.split(" ")[0]+", aún no aparece el conteo de "+r.n+" · "+r.t+" de hoy"+(r.lim?" (límite "+r.lim+")":"")+". Por favor cuéntalo y confirma el cierre del turno en: "+url;
+    var msg="Hola "+c.nombre.split(" ")[0]+", aún no aparece el conteo de "+r.n+" · "+r.t+" de hoy"+(r.lim?" (límite "+limTxt(r.lim)+")":"")+". Por favor cuéntalo y confirma el cierre del turno en: "+url;
     return '<a class="btn small wa" target="_blank" rel="noopener" href="https://wa.me/'+waNum(c.telefono)+'?text='+encodeURIComponent(msg)+'">WhatsApp · '+esc(c.nombre.split(" ")[0])+'</a>'}).join("")+'</div>';
 }
 var DOWS=["dom","lun","mar","mié","jue","vie","sáb"];
@@ -77,7 +77,7 @@ function pendHTML(modo){
   var resumen='<div class="stat"><div class="sbox'+(falta.length?" bad":"")+'"><b>'+falta.length+'</b><span>Sin contar</span></div><div class="sbox'+(vent.length?" bad":"")+'"><b>'+vent.length+'</b><span>Esperando ventas</span></div></div>';
   var rowFalta=function(r){
     var late=r.k==="atraso";
-    return '<div class="pitem"><div><b>'+esc(r.n)+'</b><small>'+esc(r.t)+(r.lim&&!r.past?' · límite '+r.lim:"")+'</small>'+waBtns(r)+'</div><span class="st '+(late?"late":"wait")+'">'+(late?"Atrasado":"Por contar")+'</span></div>';
+    return '<div class="pitem"><div><b>'+esc(r.n)+'</b><small>'+esc(r.t)+(r.lim&&!r.past?' · límite '+limTxt(r.lim):"")+'</small>'+waBtns(r)+'</div><span class="st '+(late?"late":"wait")+'">'+(late?"Atrasado":"Por contar")+'</span></div>';
   };
   var rowVent=function(r){
     var c=r.c,late=Date.now()-c.ts>12*3600000;

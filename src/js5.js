@@ -126,6 +126,7 @@ document.addEventListener("click",function(ev){
     "neg":function(){var n=S.cfg.negocios[+v];S.draft.negocio=n;S.draft.turno=sugTurno(n,S.draft.fecha);render()},
     "turno":function(){S.draft.turno=turnosFor(S.draft.negocio)[+v];render()},
     "start":function(){startCount()},
+    "compl":function(){var d=S.draft;d.negocio=el.dataset.n;d.turno=el.dataset.t;d.fecha=el.dataset.f;startCount()},
     "fcat":function(){var d=S.draft;d.fcat=(+v<0)?null:el.dataset.c;persistDraft();applyFilter()},
     "fmode":function(){var d=S.draft;d.fmode=(d.fmode===v)?"":v;persistDraft();applyFilter()},
     "pausar":function(){if(!S.draft||!S.me)return;lsSet("arq-pausa",JSON.stringify({u:S.me.email,draft:S.draft}));S.step="elegir";S.draft=newDraft();clearDraft();render();window.scrollTo(0,0);toast("✓ Guardado. Cuando puedas, toca «Seguir contando».")},

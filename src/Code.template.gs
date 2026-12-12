@@ -81,6 +81,8 @@ var CONFIG_DEF = {
   calendario: { 'Food Shop General': [2], 'La Barra Atala General': [1], 'La Barra Atalaya General': [1], 'La Barra Miraflores General': [2] },
   /* Categorías que no se cuentan todos los días: {negocio: {categoría: [días 0=dom…6=sáb]}} */
   catDias: { 'La Barra Atala': { 'Cervezas': [1] }, 'La Barra Atalaya': { 'Cervezas': [1] }, 'La Barra Miraflores': { 'Cervezas': [1] } },
+  /* Minutos extra de plazo después del límite (Food Shop y Zona Presidente: 1 hora) */
+  gracia: { 'Food Shop': 60, 'Zona Presidente': 60 },
   avisos: { acceso: true, pendiente: true, critico: true, falta: true }
 };
 
@@ -208,6 +210,15 @@ function cachePut(k, v, sec) {
 function cacheDrop() {
   try { CacheService.getScriptCache().removeAll(['k_cfg', 'k_prods', 'k_users']); } catch (e) { }
 }
+/* Hora límite real = límite + minutos de plazo (puede pasar de las 24:00, p. ej. '24:30') */
+function limEf(cfg, neg, t) {
+  var lim = (cfg.limites || {})[neg + '|' + t], g = (cfg.gracia || {})[neg];
+  if (!lim || !g) return lim;
+  var p = String(lim).split(':'), m = (+p[0]) * 60 + (+p[1]) + g;
+  return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
+}
+/* Food Shop y Zona Presidente pueden completar días anteriores desde esta fecha */
+var ATRASADOS_DESDE = '2026-12-01', ATRASADOS_NEG = ['Food Shop', 'Zona Presidente'];
 function getConfig() {
   var hit = cacheGet('k_cfg');
   if (hit) return hit;
@@ -603,13 +614,15 @@ function notifsFor(me) {
 function sync(me) {
   migrarInsumos();
   migrarLaBarra();
-  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarFsV7(); migrarAtalaFrio(); migrarLbCervezas(); migrarLbMichelob(); waTrigger(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen(); migrarAlmNak();
+  migrarFoodShopT3(); migrarMiller(); migrarFoodShopGeneral(); migrarFsLista(); migrarFsV2(); migrarFsV3(); migrarFsV4(); migrarFsV5(); migrarFsV6(); migrarFsV7(); migrarAtalaFrio(); migrarLbCervezas(); migrarLbMichelob(); migrarBolsaDelivery(); waTrigger(); migrarZpGeneral(); migrarEmpaques(); migrarLaBarraGeneral(); migrarAlmacen(); migrarAlmNak();
   var cfg = getConfig(), negs = visibleNegocios(me, cfg);
   var prods = getProductos().filter(function (r) { return r.activo; }).map(productoOut);
   if (scoped(me)) {
     prods = prods.filter(function (p) { return !p.negocios.length || p.negocios.some(function (n) { return negs.indexOf(n) > -1; }); });
   }
-  var conteos = readRecentConteos(scoped(me) ? 14 : 45);
+  var diasAtr = Math.round((new Date(hoy() + 'T12:00:00Z') - new Date(ATRASADOS_DESDE + 'T12:00:00Z')) / 86400000) + 1;
+  var tieneAtr = negs.some(function (n) { return ATRASADOS_NEG.indexOf(n) > -1; });
+  var conteos = readRecentConteos(scoped(me) ? (tieneAtr ? Math.max(14, diasAtr) : 14) : 45);
   if (scoped(me)) conteos = conteos.filter(function (c) { return negs.indexOf(c.negocio) > -1; });
   var entradas = readRecentEntradas(14);
   if (scoped(me)) entradas = entradas.filter(function (e) { return negs.indexOf(e.negocio) > -1; });
@@ -622,7 +635,7 @@ function sync(me) {
   movs = movs.map(function (m) { return { id: m.id, fecha: m.fecha, tipo: m.tipo, negocio: m.negocio, destino: m.destino, motivo: m.motivo, detalle: m.detalle, resp: m.resp, ts: m.ts, items: m.items, estado: m.estado, recPor: m.recPor, recTs: m.recTs, recItems: m.recItems }; });
   return {
     me: publicMe(me), hoy: hoy(), ahora: now(),
-    config: { negocios: negs, turnos: cfg.turnos, limites: cfg.limites, calendario: cfg.calendario, catDias: cfg.catDias || {}, inicio: cfg.inicio || {}, avisos: cfg.avisos, todosNegocios: cfg.negocios },
+    config: { negocios: negs, turnos: cfg.turnos, limites: cfg.limites, gracia: cfg.gracia || {}, calendario: cfg.calendario, catDias: cfg.catDias || {}, inicio: cfg.inicio || {}, avisos: cfg.avisos, todosNegocios: cfg.negocios },
     productos: prods, conteos: conteos, entradas: entradas.map(function (e) { return { id: e.id, fecha: e.fecha, negocio: e.negocio, resp: e.resp, ts: e.ts, nota: e.nota, items: e.items, origen: e.origen || 'Proveedor' }; }), movs: movs, motivos: MOTIVOS,
     almacen: almacenFor(me), produccion: produccionFor(me), checkTurno: checkTurnoFor(me), notifs: notifsFor(me), pendientes: pend.length
   };
@@ -632,8 +645,11 @@ function sync(me) {
 function startCount(me, p) {
   var neg = String(p.negocio || '');
   if (!negOk(me, neg)) fail('permiso', 'Ese negocio no está asignado a tu usuario.');
+  var tf = /^\d{4}-\d{2}-\d{2}$/.test(String(p.fecha || '')) && String(p.fecha) < hoy() ? String(p.fecha) : '', tt = String(p.turno || '');
+  function ordT(x) { var m = /^Turno (\d)/.exec(String(x)); return m ? +m[1] : 2; }
+  var endTs = tf ? Date.UTC(+tf.slice(0, 4), +tf.slice(5, 7) - 1, +tf.slice(8) + 1, 4, 0, 0) : Infinity;   // fin del día (hora RD)
   var s = sheet('Conteos'), last = s.getLastRow(), ult = {}, scanned = 0, minTs = now();
-  while (last > 1 && scanned < 150) {
+  while (last > 1 && scanned < (tf ? 900 : 150)) {
     var from = Math.max(2, last - 29), n = last - from + 1;
     var vals = s.getRange(from, 1, n, 9).getValues();
     for (var i = n - 1; i >= 0; i--) {
@@ -641,6 +657,7 @@ function startCount(me, p) {
       var r = vals[i];
       if (String(r[2]) !== neg || String(r[7]) === 'anulado') continue;
       var items = parseJ(r[8], []), fecha = r[1] instanceof Date ? Utilities.formatDate(r[1], TZ, 'yyyy-MM-dd') : String(r[1]);
+      if (tf && (fecha > tf || (fecha === tf && ordT(r[3]) >= ordT(tt)))) continue;   // completando un día anterior: el «había» es lo que dejó el conteo anterior a ese turno
       items.forEach(function (it) { if (!ult[it[0]]) ult[it[0]] = [it[3], fecha, Number(r[6]), String(r[0]), String(r[3])]; });
     }
     last = from - 1;
@@ -652,17 +669,17 @@ function startCount(me, p) {
     var ef = Math.max(2, el - 299), ev = es.getRange(ef, 1, el - ef + 1, H.Entradas.length).getValues();
     ev.forEach(function (r) {
       var o = fromRow('Entradas', r);
-      if (o.negocio === neg && !o.anulada && o.ts > cut) ents.push({ ts: o.ts, items: o.items });
+      if (o.negocio === neg && !o.anulada && o.ts > cut && o.ts <= endTs) ents.push({ ts: o.ts, items: o.items });
     });
   }
   var sals = [], enTransito = [];
   readMovs(90).forEach(function (m) {
     if (m.anulada) return;
     if (m.tipo === 'traspaso' && m.destino === neg) {
-      if (m.estado === 'recibido' && m.recTs > cut) ents.push({ ts: m.recTs, items: m.recItems });
+      if (m.estado === 'recibido' && m.recTs > cut && m.recTs <= endTs) ents.push({ ts: m.recTs, items: m.recItems });
       if (m.estado === 'enviado') enTransito.push({ id: m.id, de: m.negocio, ts: m.ts });
     }
-    if (m.negocio === neg && m.ts > cut) sals.push({ ts: m.ts, tipo: m.tipo, motivo: m.motivo, destino: m.destino, items: m.items });
+    if (m.negocio === neg && m.ts > cut && m.ts <= endTs) sals.push({ ts: m.ts, tipo: m.tipo, motivo: m.motivo, destino: m.destino, items: m.items });
   });
   if (GEN_LB_ALL.indexOf(neg) > -1) {   // conteo semanal de la tienda: «Entró» = lo que Maria sacó del almacén para ella
     var base = neg.replace(/ General$/, '');
@@ -682,7 +699,7 @@ function saveConteo(me, p) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) fail('datos', 'Fecha inválida.');
   var h = hoy();
   if (fecha > fechaMas(h, 1)) fail('datos', 'La fecha no puede ser futura.');
-  if (scoped(me) && fecha < fechaMas(h, -2)) fail('datos', 'Solo puedes guardar conteos de hoy. Pide ayuda a administración.');
+  if (scoped(me) && fecha < fechaMas(h, -2) && !(ATRASADOS_NEG.indexOf(neg) > -1 && fecha >= ATRASADOS_DESDE)) fail('datos', 'Solo puedes guardar conteos de hoy. Pide ayuda a administración.');
   if (SIN_CIERRE.indexOf(neg) > -1 && me.rol !== 'admin' && !almSoloUser(me)) {
     var calS = cfg.calendario && cfg.calendario[neg];
     if (calS && calS.length && calS.indexOf(new Date(fecha + 'T12:00:00Z').getUTCDay()) < 0) fail('datos', neg + ' solo se cuenta los días programados.');
@@ -718,7 +735,7 @@ function saveConteo(me, p) {
   var inicial = items.every(function (it) { return !it[4]; });   // ningún producto tiene conteo previo: es el punto de partida
   return withLock(function () {
     if (findRowById('Conteos', id)) return { id: id, repetido: true };
-    var dup = readRecentConteos(4).filter(function (c) { return c.negocio === neg && c.turno === turno && c.fecha === fecha && c.estado !== 'anulado'; });
+    var dup = readRecentConteos(Math.max(4, Math.round((new Date(hoy() + 'T12:00:00Z') - new Date(fecha + 'T12:00:00Z')) / 86400000) + 2)).filter(function (c) { return c.negocio === neg && c.turno === turno && c.fecha === fecha && c.estado !== 'anulado'; });
     if (dup.length) fail('duplicado', 'Ya hay un conteo de ' + neg + ' · ' + turno + ' del ' + fecha + '. Si hubo un error, pide a administración que lo anule o rectifique.');
     var o = {
       id: id, fecha: fecha, negocio: neg, turno: turno, resp: me.nombre, email: me.email, ts: now(), estado: inicial ? 'inicial' : (SOLO_CONSUMO(neg) ? 'arqueado' : 'contado'),
@@ -1232,6 +1249,18 @@ function migrarLbCervezas() {
       appendObj('Productos', { id: 'gc-' + ('00' + (i + 1)).slice(-3), nombre: n, cat: 'Cervezas', unidad: 'unid', factor: 1, tol: 0.05, costo: 0, critico: 0, negocios: neg, orden: 290 + i + 1, activo: 1 });
     });
     props().setProperty('MIG_LBCERV_V1', '1');
+    cacheDrop();
+  });
+}
+/* Una sola vez: Bolsa de Papel de Delivery en el conteo de Griselda (3 barras + Almacén) */
+function migrarBolsaDelivery() {
+  if (props().getProperty('MIG_BOLSADEL_V1')) return;
+  withLock(function () {
+    if (props().getProperty('MIG_BOLSADEL_V1')) return;
+    var hay = false;
+    readAll('Productos').forEach(function (p) { if (/BOLSA.*PAPEL.*DELIVER/.test(normNom(p.nombre)) || /BOLSA.*DELIVER.*PAPEL/.test(normNom(p.nombre))) hay = true; });
+    if (!hay) appendObj('Productos', { id: 'ga-126', nombre: 'Bolsa de Papel de Delivery', cat: CAT_ALMACEN, unidad: 'unid', factor: 1, tol: 0.05, costo: 0, critico: 0, negocios: GEN_LB.concat([ALM]), orden: 425, activo: 1 });
+    props().setProperty('MIG_BOLSADEL_V1', '1');
     cacheDrop();
   });
 }
@@ -1814,7 +1843,7 @@ function delProducto(me, p) {
   });
 }
 function saveConfig(me, p) {
-  var ok = ['negocios', 'turnos', 'limites', 'calendario', 'catDias', 'avisos'];
+  var ok = ['negocios', 'turnos', 'limites', 'gracia', 'calendario', 'catDias', 'avisos'];
   return withLock(function () {
     Object.keys(p.cfg || {}).forEach(function (k) {
       if (ok.indexOf(k) < 0) return;
@@ -1940,7 +1969,7 @@ function markRead(me, p) {
    y los envía por WhatsApp (Bird) con las plantillas «recordatorio_conteo» y «alerta_conteo_faltante». */
 var WA_ANTES = 60;   // el recordatorio sale 60 min antes de la hora límite del conteo
 function waMin(h) { var p = String(h).split(':'); return (+p[0]) * 60 + (+p[1]); }
-function waHora(h) { var p = String(h).split(':'), H = +p[0]; return ((H % 12) || 12) + ':' + p[1] + (H >= 12 ? ' PM' : ' AM'); }
+function waHora(h) { var p = String(h).split(':'), H = (+p[0]) % 24; return ((H % 12) || 12) + ':' + p[1] + (H >= 12 ? ' PM' : ' AM'); }
 function waEnviados() { try { return JSON.parse(props().getProperty('WA_SENT') || '{}'); } catch (e) { return {}; } }
 function waDestinos(neg, turno, tipo) {
   var T = (String(turno).match(/^Turno (\d)/) || [])[1] || (/^Turno único/.test(turno) ? '2' : '');
@@ -1976,7 +2005,7 @@ function avisosWhatsApp() {
   function hecho(neg, t, f) { return recientes.some(function (c) { return c.negocio === neg && c.turno === t && c.fecha === f && c.estado !== 'anulado'; }); }
   cfg.negocios.forEach(function (neg) {
     (cfg.turnos[neg] || []).forEach(function (t) {
-      var lim = cfg.limites[neg + '|' + t]; if (!lim) return;
+      var lim = limEf(cfg, neg, t); if (!lim) return;
       var calN = cfg.calendario && cfg.calendario[neg];
       var L = waMin(lim);
       [ayer, h].forEach(function (f) {
@@ -2050,11 +2079,11 @@ function revisarPendientes() {
   [fechaMas(h, -1), h].forEach(function (f) {
     cfg.negocios.forEach(function (neg) {
       (cfg.turnos[neg] || []).forEach(function (t) {
-        var lim = cfg.limites[neg + '|' + t];
+        var lim = limEf(cfg, neg, t);
         if (!lim) return;
         var calN = cfg.calendario && cfg.calendario[neg];
         if (Array.isArray(calN) && calN.indexOf(new Date(f + 'T12:00:00Z').getUTCDay()) < 0) return;   // no es día de conteo
-        var pasado = f < h || hm >= lim;
+        var pasado = (f === h ? 0 : 1440) + waMin(hm) >= waMin(lim);
         if (!pasado) return;
         var hecho = recientes.some(function (c) { return c.negocio === neg && c.turno === t && c.fecha === f && c.estado !== 'anulado'; });
         if (hecho) return;
@@ -2142,7 +2171,7 @@ function dash(p) {
   while (f <= hasta && f <= h) {
     negs.forEach(function (neg) {
       (cfg.turnos[neg] || []).forEach(function (t) {
-        var lim = cfg.limites[neg + '|' + t];
+        var lim = limEf(cfg, neg, t);
         if (!lim) return;
         var calN = cfg.calendario && cfg.calendario[neg];
         if (Array.isArray(calN) && calN.indexOf(new Date(f + 'T12:00:00Z').getUTCDay()) < 0) return;   // no es día de conteo

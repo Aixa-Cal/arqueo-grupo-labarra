@@ -72,7 +72,8 @@ function dueInfo(d){
   var fuera=catsFuera(d.negocio,d.fecha);
   return '<p class="hint"><b>'+DIAS_L[dow(d.fecha)]+':</b> '+(full?"conteo completo":"solo productos críticos")+' ('+negProducts().length+' productos).'+(fuera.length?' Hoy no se cuenta: '+esc(fuera.join(", "))+'.':'')+'</p>';
 }
-function limiteDe(neg,t){return (S.cfg.limites||{})[neg+"|"+t]||""}
+function limiteDe(neg,t){var l=(S.cfg.limites||{})[neg+"|"+t]||"",g=((S.cfg.gracia||{})[neg])||0;if(!l||!g)return l;var p=l.split(":"),m=(+p[0])*60+(+p[1])+g;return pad(Math.floor(m/60))+":"+pad(m%60)}
+function limTxt(l){if(!l)return "";var p=l.split(":"),h=(+p[0])%24;return pad(h)+":"+p[1]}
 function nowHM(){var d=new Date();return pad(d.getHours())+":"+pad(d.getMinutes())}
 
 /* ---------- contar ---------- */
@@ -90,7 +91,7 @@ function hoyHTML(){
       var lim=limiteDe(n,t),st;
       if(c)st='<span class="st ok">✓ Hecho '+hora(c.ts)+'</span>';
       else if(lim&&nowHM()>lim)st='<span class="st late">Atrasado</span>';
-      else st='<span class="st wait">Pendiente'+(lim?" · hasta "+lim:"")+'</span>';
+      else st='<span class="st wait">Pendiente'+(lim?" · hasta "+limTxt(lim):"")+'</span>';
       rows+='<div class="hoyrow"><span><b>'+esc(n)+'</b> · '+esc(t)+'</span>'+st+'</div>';
     });
   });
@@ -115,7 +116,25 @@ function elegirHTML(){
   return '<div class="panel"><div><h1>¿Qué vas a contar?</h1><p class="sub">Toca tu tienda y tu turno. Después toca «Empezar conteo». Solo escribes cuántos <b>quedan</b>.</p><button type="button" class="guia-btn" data-act="guia-open">❓ ¿Cómo se hace? Míralo en 4 pasos</button></div>'+
     pausaHTML()+'<div class="lbl">Negocio</div><div class="negs">'+negs+'</div>'+
     (d.negocio?'<div class="lbl">Turno</div><div class="turnos">'+tchips+'</div>'+dueInfo(d):"")+nada+dup+fechaF+
-    '<button class="btn" id="startBtn" data-act="start"'+(can?"":" disabled")+'>'+(S.starting?"Preparando…":"Empezar conteo")+'</button></div>'+hoyHTML();
+    '<button class="btn" id="startBtn" data-act="start"'+(can?"":" disabled")+'>'+(S.starting?"Preparando…":"Empezar conteo")+'</button></div>'+atrasadosHTML()+hoyHTML();
+}
+/* Días anteriores sin completar (Food Shop y Zona Presidente, desde el 1 de diciembre) */
+var ATR_DESDE="2026-12-01",ATR_NEG=["Food Shop","Zona Presidente"];
+function diasSinCompletar(){
+  var h=today(),out=[];
+  (S.cfg.negocios||[]).forEach(function(n){
+    if(ATR_NEG.indexOf(n)<0)return;
+    var ini=(S.cfg.inicio||{})[n]||"";if(ini<ATR_DESDE)ini=ATR_DESDE;
+    for(var f=ini;f<h;f=addDays(f,1))turnosFor(n).forEach(function(t){if(!turnoDone(n,t,f))out.push({n:n,t:t,fe:f})});
+  });
+  out.sort(function(a,b){return a.fe<b.fe?1:a.fe>b.fe?-1:0});
+  return out;
+}
+function fechaLarga(f){return DIAS_L[dow(f)]+" "+(+f.slice(8))+" de "+MESES[+f.slice(5,7)-1]}
+function atrasadosHTML(){
+  var l=diasSinCompletar();if(!l.length)return "";
+  return '<div class="panel"><div class="lbl">Días sin completar</div><p class="sub">Toca «Completar» y llena el conteo de ese día.</p>'+
+    l.map(function(x){return '<div class="hoyrow"><span><b>'+esc(x.n)+'</b> · '+esc(x.t)+'<br><small>'+esc(fechaLarga(x.fe))+'</small></span><button type="button" class="btn small" data-act="compl" data-n="'+esc(x.n)+'" data-t="'+esc(x.t)+'" data-f="'+esc(x.fe)+'">Completar</button></div>'}).join("")+'</div>';
 }
 function entradasSince(pid,ts){
   var s=0;
@@ -139,7 +158,7 @@ function clearDraft(){lsSet("arq-draft","")}
 /* Guardar y seguir más tarde: deja el conteo a medias en este teléfono para retomarlo después */
 function pausaGet(){
   var r=lsGet("arq-pausa");if(!r||!S.me)return null;
-  try{var o=JSON.parse(r);if(o&&o.u===S.me.email&&o.draft&&o.draft.negocio&&o.draft.fecha>=addDays(today(),-1)&&S.cfg.negocios.indexOf(o.draft.negocio)>-1)return o.draft}catch(e){}
+  try{var o=JSON.parse(r);if(o&&o.u===S.me.email&&o.draft&&o.draft.negocio&&o.draft.fecha>=addDays(today(),-45)&&S.cfg.negocios.indexOf(o.draft.negocio)>-1)return o.draft}catch(e){}
   return null;
 }
 function pausaHTML(){
@@ -148,14 +167,14 @@ function pausaHTML(){
 }
 function restoreDraft(){
   var r=lsGet("arq-draft");if(!r||!S.me)return;
-  try{var o=JSON.parse(r);if(o&&o.u===S.me.email&&o.step==="contar"&&o.draft&&o.draft.fecha>=addDays(today(),-1)&&o.draft.negocio&&S.cfg.negocios.indexOf(o.draft.negocio)>-1){S.draft=o.draft;S.step="contar";S.view="contar"}}catch(e){}
+  try{var o=JSON.parse(r);if(o&&o.u===S.me.email&&o.step==="contar"&&o.draft&&o.draft.fecha>=addDays(today(),-45)&&o.draft.negocio&&S.cfg.negocios.indexOf(o.draft.negocio)>-1){S.draft=o.draft;S.step="contar";S.view="contar"}}catch(e){}
 }
 async function startCount(){
   var d=S.draft;if(S.starting)return;
   if(!d.negocio||!d.turno)return;
   S.starting=true;render();
   try{
-    var base=await api("startCount",{negocio:d.negocio});
+    var base=await api("startCount",{negocio:d.negocio,fecha:d.fecha,turno:d.turno});
     d.base=base;d.id=rid("c_");d.vals={};d.modo=(navigator.webdriver&&!window.__pasoTest)?"lista":"uno";d.paso=0;S.step="contar";S.starting=false;initVals();render();window.scrollTo(0,0);persistDraft();
   }catch(e){S.starting=false;toast(errMsg(e));render()}
 }
@@ -166,7 +185,7 @@ function contarHTML(){
   if(d.modo==="uno")return pasoHTML(list);
   var cards="",lastCat=null;
   list.forEach(function(p){var ct=p.cat||"";if(ct!==lastCat){cards+='<h2 class="cat" data-c="'+esc(ct)+'">'+esc(ct||"Productos")+'</h2>';lastCat=ct}cards+=cardHTML(p)});
-  return '<div class="bar"><div class="bar-row"><button class="back" data-act="back">← Cambiar</button><span class="sub"><b>'+esc(d.negocio)+'</b> · '+esc(d.turno)+'</span></div>'+
+  return '<div class="bar"><div class="bar-row"><button class="back" data-act="back">← Cambiar</button><span class="sub"><b>'+esc(d.negocio)+'</b> · '+esc(d.turno)+(d.fecha!==today()?' · <b>'+esc(fechaLarga(d.fecha))+'</b>':'')+'</span></div>'+
     '<div class="bar-row"><span class="sub" id="prog"></span><span class="chip">'+(conDoble()?"Contando: al empezar y al terminar":(canFull(d.negocio,d.fecha)?"Contando":"Contando · solo los importantes"))+'</span></div><div class="meter"><i id="meter"></i></div></div>'+
  '<button type="button" class="paso-ir" data-act="paso-uno">👆 Contar de uno en uno</button>'+
     '<div class="fbox"><input id="q" class="srch" type="search" placeholder="Buscar producto…" autocomplete="off">'+filtroHTML(list)+'</div>'+
